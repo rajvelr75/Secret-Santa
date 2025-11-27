@@ -10,6 +10,7 @@ import WishlistEditor from "../components/WishlistEditor";
 import { useAuth } from "../hooks/useAuth";
 import { useRoom } from "../hooks/useRoom";
 import { startSecretSantaDraw } from "../lib/secretSantaLogic";
+import CountdownTimer from "../components/CountdownTimer";
 
 export default function Room() {
   const { roomId } = useParams();
@@ -282,6 +283,8 @@ export default function Room() {
                   </span>
                 </h2>
 
+
+
                 {/* Invite Button */}
                 <button
                   onClick={() => {
@@ -312,14 +315,14 @@ export default function Room() {
                       <div
                         key={participant.id || participant.uid}
                         className={`group relative p-4 rounded-2xl border transition-all duration-300 ${isMe
-                            ? "bg-cyan-900/20 border-cyan-500/30 hover:bg-cyan-900/30"
-                            : "bg-white/5 border-white/5 hover:bg-white/10 hover:border-white/10"
+                          ? "bg-cyan-900/20 border-cyan-500/30 hover:bg-cyan-900/30"
+                          : "bg-white/5 border-white/5 hover:bg-white/10 hover:border-white/10"
                           }`}
                       >
                         <div className="flex items-center gap-4">
                           <div className={`w-12 h-12 rounded-2xl flex items-center justify-center text-xl font-bold shadow-inner ${isMe
-                              ? "bg-gradient-to-br from-cyan-500 to-blue-600 text-white"
-                              : "bg-gradient-to-br from-slate-700 to-slate-600 text-white/80"
+                            ? "bg-gradient-to-br from-cyan-500 to-blue-600 text-white"
+                            : "bg-gradient-to-br from-slate-700 to-slate-600 text-white/80"
                             }`}>
                             {initial}
                           </div>
@@ -357,6 +360,16 @@ export default function Room() {
                 </div>
               )}
             </div>
+
+            {/* Gift Reveal Countdown */}
+            {activeRoom.drawState?.started && activeRoom.countdown && (
+              <div className="mt-6 rounded-3xl bg-slate-900/40 backdrop-blur-md border border-white/10 p-8 shadow-xl text-center">
+                <h3 className="text-lg font-bold text-white/60 uppercase tracking-widest mb-4">
+                  Gift Reveal in
+                </h3>
+                <CountdownTimer targetDate={activeRoom.countdown} size="large" />
+              </div>
+            )}
           </div>
         </div>
       </div>
