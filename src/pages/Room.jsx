@@ -23,6 +23,7 @@ export default function Room() {
   const { activeRoomId, activeRoom, participants, assignment, dares, loadingRoom, actions } = useRoom();
   const [showDrawAnimation, setShowDrawAnimation] = useState(false);
   const [wishlist, setWishlist] = useState([]);
+  const [savingWishlist, setSavingWishlist] = useState(false);
   const [unlockPassword, setUnlockPassword] = useState("");
   const [unlocking, setUnlocking] = useState(false);
 
@@ -100,12 +101,14 @@ export default function Room() {
   };
 
   const handleWishlistUpdate = async () => {
-    if (!wishlist.length) return;
+    setSavingWishlist(true);
     try {
       await actions.updateWishlist(roomId, wishlist);
     } catch (error) {
       console.error("Failed to update wishlist", error);
       pushToast({ tone: "danger", title: "Save failed", message: error.message });
+    } finally {
+      setSavingWishlist(false);
     }
   };
 
@@ -299,7 +302,7 @@ export default function Room() {
             )}
 
             {/* WISHLIST EDITOR */}
-            {!activeRoom.drawState?.started && !(isHost && activeRoom.hostMode === "organizer") && (
+            {!(isHost && activeRoom.hostMode === "organizer") && (
               <div className="rounded-3xl bg-slate-900/40 backdrop-blur-md border border-white/10 p-6 shadow-xl relative overflow-hidden group">
                 <div className="absolute top-0 right-0 p-4 opacity-10 group-hover:opacity-20 transition-opacity text-6xl rotate-12">📝</div>
 
@@ -309,17 +312,17 @@ export default function Room() {
                 <p className="text-sm text-white/50 mb-6">Help your Santa pick the perfect gift!</p>
 
                 <WishlistEditor
-                  key={myParticipant ? "ready" : "init"}
+                  key={`${roomId}-${myParticipant ? "ready" : "init"}`}
                   value={currentWishlist}
                   onChange={setWishlist}
                 />
 
                 <button
                   onClick={handleWishlistUpdate}
-                  className="mt-4 w-full py-3 rounded-xl bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 text-white font-semibold shadow-lg transition-all transform active:scale-95 flex items-center justify-center gap-2"
-                  disabled={!wishlist.length}
+                  className="mt-4 w-full py-3 rounded-xl bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 text-white font-semibold shadow-lg transition-all transform active:scale-95 flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
+                  disabled={savingWishlist || (!wishlist.length && !currentWishlist.length)}
                 >
-                  <span>💾</span> Save to Santa
+                  <span>💾</span> {savingWishlist ? "Saving..." : "Save to Santa"}
                 </button>
               </div>
             )}

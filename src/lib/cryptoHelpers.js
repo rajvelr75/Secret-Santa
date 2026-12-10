@@ -141,7 +141,7 @@ export const decryptWithRoomKey = async (roomKey, payload, parseJson = true) => 
 export const encryptForPublicKey = async (publicKey, message) => {
   const libs = await ensureSodium();
   const publicKeyBytes = decodeBase64(libs, publicKey);
-  const messageBytes = typeof message === "string" ? TEXT_ENCODER.encode(message) : message;
+  const messageBytes = typeof message === "string" ? message : new Uint8Array(message);
   const sealed = libs.crypto_box_seal(messageBytes, publicKeyBytes);
   return encodeBase64(libs, sealed);
 };

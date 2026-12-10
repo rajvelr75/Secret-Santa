@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import {
   collection,
   doc,
@@ -54,18 +54,18 @@ export function RoomProvider({ children }) {
   const [dares, setDares] = useState([]);
   const [loadingRoom, setLoadingRoom] = useState(false);
   const encryptionRef = useRef(encryption);
+  const userId = user?.uid ?? null;
 
   useEffect(() => {
     encryptionRef.current = encryption;
   }, [encryption]);
 
   useEffect(() => {
-    if (!user) {
-      setMyRooms([]);
-      return () => { };
+    if (!userId) {
+      return undefined;
     }
 
-    const roomsRef = query(collection(db, "rooms"), where("memberIds", "array-contains", user.uid));
+    const roomsRef = query(collection(db, "rooms"), where("memberIds", "array-contains", userId));
     const unsubscribe = onSnapshot(roomsRef, (snapshot) => {
       // Filter out deleted rooms
       const roomList = snapshot.docs
@@ -74,19 +74,13 @@ export function RoomProvider({ children }) {
       setMyRooms(roomList);
     });
     return unsubscribe;
-  }, [user?.uid]);
+  }, [userId]);
 
   useEffect(() => {
-    if (!activeRoomId || !user) {
-      setActiveRoom(null);
-      setParticipants([]);
-      setAssignment(null);
-      setDares([]);
-      setLoadingRoom(false);
+    if (!activeRoomId || !userId) {
       return undefined;
     }
 
-    setLoadingRoom(true);
     const roomRef = doc(db, "rooms", activeRoomId);
 
     const unsubscribeRoom = onSnapshot(
@@ -142,7 +136,7 @@ export function RoomProvider({ children }) {
       setParticipants(rows);
     });
 
-    const assignmentRef = doc(roomRef, "assignments", user.uid);
+    const assignmentRef = doc(roomRef, "assignments", userId);
     const unsubscribeAssignment = onSnapshot(assignmentRef, async (snap) => {
       if (!snap.exists()) {
         setAssignment(null);
@@ -224,7 +218,7 @@ export function RoomProvider({ children }) {
     // Listen to dares sent to current user
     const daresRef = query(
       collection(roomRef, "dares"),
-      where("toUserId", "==", user.uid)
+      where("toUserId", "==", userId)
     );
     const unsubscribeDares = onSnapshot(daresRef, (snapshot) => {
       const daresData = snapshot.docs.map((docSnap) => ({
@@ -245,7 +239,46 @@ export function RoomProvider({ children }) {
       unsubscribeAssignment();
       unsubscribeDares();
     };
-  }, [activeRoomId, user?.uid, encryption.privateKey, encryption.publicKey]);
+  }, [activeRoomId, userId, encryption.privateKey, encryption.publicKey]);
+
+  const selectActiveRoomId = useCallback(
+    (nextRoomId) => {
+      if (nextRoomId && nextRoomId !== activeRoomId) {
+        setLoadingRoom(true);
+      }
+      setActiveRoomId(nextRoomId);
+    },
+    [activeRoomId]
+  );
+
+  const scopedMyRooms = useMemo(() => (userId ? myRooms : []), [userId, myRooms]);
+  const isRoomActive = Boolean(activeRoomId && userId);
+  const scopedActiveRoom = isRoomActive ? activeRoom : null;
+  const scopedParticipants = useMemo(
+    () => (isRoomActive ? participants : []),
+    [isRoomActive, participants]
+  );
+  const scopedAssignment = isRoomActive ? assignment : null;
+  const enrichedAssignment = useMemo(() => {
+    if (!scopedAssignment) return null;
+    const livePartner = scopedAssignment.partnerId
+      ? scopedParticipants.find(
+          (p) => (p.uid || p.id) === scopedAssignment.partnerId
+        )
+      : null;
+    if (!livePartner) return scopedAssignment;
+    return {
+      ...scopedAssignment,
+      partnerName: livePartner.displayName || scopedAssignment.partnerName,
+      partnerWishlist: Array.isArray(livePartner.wishlist)
+        ? livePartner.wishlist
+        : scopedAssignment.partnerWishlist,
+    };
+  }, [scopedAssignment, scopedParticipants]);
+  const scopedDares = useMemo(() => (isRoomActive ? dares : []), [isRoomActive, dares]);
+  const scopedLoadingRoom = isRoomActive ? loadingRoom : false;
+
+  const actions = useMemo(() => {
 
   const createRoom = async ({ groupName, hostMode, countdown, autoStart, wishlist }) => {
     if (!user) throw new Error("Please sign in to create a room");
@@ -578,36 +611,41 @@ export function RoomProvider({ children }) {
     pushToast({ tone: "success", title: "Room deleted", message: "The room has been permanently deleted." });
   };
 
-  const selectActiveRoomId = (nextRoomId) => {
-    if (nextRoomId && nextRoomId !== activeRoomId) {
-      setLoadingRoom(true);
-    }
-    setActiveRoomId(nextRoomId);
+  return {
+    setActiveRoomId: selectActiveRoomId,
+    createRoom,
+    joinRoom,
+    updateWishlist,
+    startDraw,
+    redraw,
+    distributeRoomKeyToParticipant,
+    sendDare,
+    removeParticipant,
+    deleteRoom,
   };
+  }, [user, profile, publicKey, encryption, activeRoom, participants, activeRoomId, selectActiveRoomId]);
 
   const value = useMemo(
     () => ({
-      myRooms,
+      myRooms: scopedMyRooms,
       activeRoomId,
-      activeRoom,
-      participants,
-      assignment,
-      dares,
-      loadingRoom,
-      actions: {
-        setActiveRoomId: selectActiveRoomId,
-        createRoom,
-        joinRoom,
-        updateWishlist,
-        startDraw,
-        redraw,
-        distributeRoomKeyToParticipant,
-        sendDare,
-        removeParticipant,
-        deleteRoom,
-      },
+      activeRoom: scopedActiveRoom,
+      participants: scopedParticipants,
+      assignment: enrichedAssignment,
+      dares: scopedDares,
+      loadingRoom: scopedLoadingRoom,
+      actions,
     }),
-    [myRooms, activeRoomId, activeRoom, participants, assignment, dares, loadingRoom]
+    [
+      scopedMyRooms,
+      activeRoomId,
+      scopedActiveRoom,
+      scopedParticipants,
+      enrichedAssignment,
+      scopedDares,
+      scopedLoadingRoom,
+      actions,
+    ]
   );
 
   return <RoomContext.Provider value={value}>{children}</RoomContext.Provider>;
