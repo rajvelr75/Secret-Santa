@@ -1,0 +1,16 @@
+{
+  "name": "Secret Santa",
+  "short_name": "Secret Santa",
+  "description": "Private Secret Santa gift exchange with wishlists and dares",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0f172a",
+  "theme_color": "#0f172a",
+  "icons": [
+    {
+      "src": "/santa.ico",
+      "sizes": "48x48 32x32 16x16",
+      "type": "image/x-icon"
+    }
+  ]
+}

@@ -3,8 +3,11 @@ import { useState } from "react";
 import DareModal from "./DareModal";
 
 export default function PartnerView({ assignment, roomId, roomName, drawStarted }) {
-  const [isRevealed, setIsRevealed] = useState(false);
+  const [revealedForId, setRevealedForId] = useState(null);
   const [showDareModal, setShowDareModal] = useState(false);
+
+  const assignmentKey = assignment?.partnerId ?? "none";
+  const isRevealed = revealedForId === assignmentKey;
 
   if (!drawStarted) return null;
 
@@ -46,7 +49,7 @@ export default function PartnerView({ assignment, roomId, roomName, drawStarted 
             <motion.button
               whileHover={{ scale: 1.05 }}
               whileTap={{ scale: 0.95 }}
-              onClick={() => setIsRevealed(true)}
+              onClick={() => setRevealedForId(assignmentKey)}
               className="w-full py-4 rounded-2xl bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 text-white font-bold text-lg shadow-lg shadow-cyan-900/50 transition-all border border-white/10 flex items-center justify-center gap-2"
             >
               <span>❄️</span> Tap to Reveal <span>❄️</span>
@@ -98,11 +101,9 @@ export default function PartnerView({ assignment, roomId, roomName, drawStarted 
       <DareModal
         isOpen={showDareModal}
         onClose={() => setShowDareModal(false)}
-        partnerEmail={assignment.partnerEmail}
         partnerName={assignment.partnerName}
         partnerId={assignment.partnerId}
         roomId={roomId}
-        roomName={roomName}
       />
     </>
   );

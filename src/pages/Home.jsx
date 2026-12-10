@@ -1,7 +1,8 @@
-import { Link, useNavigate } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
 import { motion } from "framer-motion";
 import { useRoom } from "../hooks/useRoom.jsx";
 import AppHeader from "../components/AppHeader.jsx";
+import Snowfall from "../components/Snowfall.jsx";
 
 export default function Home() {
   const { myRooms, actions } = useRoom();
@@ -14,25 +15,10 @@ export default function Home() {
   };
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-slate-900 via-blue-950 to-slate-900 flex flex-col items-center justify-center p-4 relative overflow-hidden font-sans selection:bg-cyan-500/30">
+    <div className="min-h-screen bg-gradient-to-br from-slate-900 via-blue-950 to-slate-900 flex flex-col items-center justify-center p-4 pt-24 relative overflow-hidden font-sans selection:bg-cyan-500/30">
+      <AppHeader />
 
-      {/* Snow Effect */}
-      <div className="snow-container">
-        {[...Array(20)].map((_, i) => (
-          <div
-            key={i}
-            className="snowflake"
-            style={{
-              left: `${Math.random() * 100}%`,
-              animationDuration: `${Math.random() * 3 + 5}s`,
-              animationDelay: `${Math.random() * 5}s`,
-              opacity: Math.random() * 0.5 + 0.3,
-            }}
-          >
-            ❄
-          </div>
-        ))}
-      </div>
+      <Snowfall />
 
       <motion.div
         initial={{ opacity: 0, y: -20 }}

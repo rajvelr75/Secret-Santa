@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 
 import { useAuth } from "../hooks/useAuth.jsx";
 import { pushToast } from "./Notifications.jsx";
@@ -8,6 +8,12 @@ export default function AuthForm({ mode = "login" }) {
   const isRegister = mode === "register";
   const { actions } = useAuth();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const rawRedirect = searchParams.get("redirect");
+  const safeRedirect =
+    rawRedirect && rawRedirect.startsWith("/") && !rawRedirect.startsWith("//")
+      ? rawRedirect
+      : "/";
   const [form, setForm] = useState({
     email: "",
     password: "",
@@ -34,11 +40,14 @@ export default function AuthForm({ mode = "login" }) {
         if (actions.logout) {
           await actions.logout();
         }
-        navigate("/login", { replace: true });
+        const loginTarget = rawRedirect
+          ? `/login?redirect=${encodeURIComponent(safeRedirect)}`
+          : "/login";
+        navigate(loginTarget, { replace: true });
       } else {
         await actions.login({ email: form.email, password: form.password });
         pushToast({ tone: "success", title: "Welcome back", message: "Private key unlocked for this session." });
-        navigate("/", { replace: true });
+        navigate(safeRedirect, { replace: true });
       }
     } catch (error) {
       console.error(error);
@@ -106,11 +115,23 @@ export default function AuthForm({ mode = "login" }) {
       <div className="mt-6 text-center text-sm text-cyan-100/50">
         {isRegister ? (
           <span>
-            Already have an account? <Link className="text-cyan-400 hover:text-cyan-300 transition-colors" to="/login">Sign in</Link>
+            Already have an account?{" "}
+            <Link
+              className="text-cyan-400 hover:text-cyan-300 transition-colors"
+              to={rawRedirect ? `/login?redirect=${encodeURIComponent(safeRedirect)}` : "/login"}
+            >
+              Sign in
+            </Link>
           </span>
         ) : (
           <span>
-            Need an account? <Link className="text-cyan-400 hover:text-cyan-300 transition-colors" to="/register">Register</Link>
+            Need an account?{" "}
+            <Link
+              className="text-cyan-400 hover:text-cyan-300 transition-colors"
+              to={rawRedirect ? `/register?redirect=${encodeURIComponent(safeRedirect)}` : "/register"}
+            >
+              Register
+            </Link>
           </span>
         )}
       </div>

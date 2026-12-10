@@ -22,13 +22,14 @@ export default function Notifications() {
 
   useEffect(() => {
     const handler = (event) => {
+      const id = crypto.randomUUID();
       setToasts((prev) => [
         ...prev,
-        { id: crypto.randomUUID(), ...event.detail },
+        { id, ...event.detail },
       ]);
 
       setTimeout(() => {
-        setToasts((current) => current.slice(1));
+        setToasts((current) => current.filter((toast) => toast.id !== id));
       }, 4200);
     };
 

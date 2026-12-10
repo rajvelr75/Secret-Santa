@@ -16,10 +16,6 @@ export default function HostLobby({ roomId }) {
   const [removingId, setRemovingId] = useState(null);
   const [deletingRoom, setDeletingRoom] = useState(false);
 
-  const playingParticipants = participants.filter(
-    (p) => !p.isOrganizerOnly && p.status === "ready" && p.uid !== activeRoom?.hostUid
-  );
-
   // Include host if they're playing
   const allPlayingParticipants = participants.filter(
     (p) => !p.isOrganizerOnly && p.status === "ready"
@@ -31,6 +27,7 @@ export default function HostLobby({ roomId }) {
     if (!activeRoom?.countdown || !activeRoom?.autoStart) return;
 
     const targetTime = new Date(activeRoom.countdown).getTime();
+    if (Number.isNaN(targetTime)) return;
     const interval = setInterval(() => {
       const now = Date.now();
       const remaining = targetTime - now;
@@ -164,13 +161,15 @@ export default function HostLobby({ roomId }) {
                   <span className="text-sm text-white/80 truncate max-w-[120px]">
                     {participant.displayName ?? "Unknown"}
                   </span>
-                  <button
-                    onClick={() => handleRemoveParticipant(participant.uid || participant.id, participant.displayName)}
-                    disabled={removingId === (participant.uid || participant.id) || activeRoom?.drawState?.started}
-                    className="text-xs text-red-400 hover:text-red-300 opacity-0 group-hover:opacity-100 transition-opacity"
-                  >
-                    {removingId === (participant.uid || participant.id) ? "..." : "Remove"}
-                  </button>
+                  {!activeRoom?.drawState?.started && (
+                    <button
+                      onClick={() => handleRemoveParticipant(participant.uid || participant.id, participant.displayName)}
+                      disabled={removingId === (participant.uid || participant.id)}
+                      className="text-xs text-red-400 hover:text-red-300 opacity-0 group-hover:opacity-100 transition-opacity"
+                    >
+                      {removingId === (participant.uid || participant.id) ? "..." : "Remove"}
+                    </button>
+                  )}
                 </div>
               );
             })}

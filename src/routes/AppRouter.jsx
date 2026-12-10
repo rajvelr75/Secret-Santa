@@ -1,5 +1,6 @@
-import { Navigate, Route, Routes } from "react-router-dom";
+import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 
+import LoadingScreen from "../components/LoadingScreen.jsx";
 import Home from "../pages/Home.jsx";
 import HostCreate from "../pages/HostCreate.jsx";
 import JoinRoom from "../pages/JoinRoom.jsx";
@@ -10,9 +11,13 @@ import { useAuth } from "../hooks/useAuth.jsx";
 
 const ProtectedRoute = ({ children }) => {
   const { user, loading } = useAuth();
+  const location = useLocation();
 
-  if (loading) return null;
-  if (!user) return <Navigate to="/login" replace />;
+  if (loading) return <LoadingScreen />;
+  if (!user) {
+    const redirect = `${location.pathname}${location.search}`;
+    return <Navigate to={`/login?redirect=${encodeURIComponent(redirect)}`} replace />;
+  }
   return children;
 };
 

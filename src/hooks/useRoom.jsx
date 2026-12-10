@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useMemo, useState } from "react";
+import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
 import {
   collection,
   doc,
@@ -53,6 +53,11 @@ export function RoomProvider({ children }) {
   const [assignment, setAssignment] = useState(null);
   const [dares, setDares] = useState([]);
   const [loadingRoom, setLoadingRoom] = useState(false);
+  const encryptionRef = useRef(encryption);
+
+  useEffect(() => {
+    encryptionRef.current = encryption;
+  }, [encryption]);
 
   useEffect(() => {
     if (!user) {
@@ -72,35 +77,55 @@ export function RoomProvider({ children }) {
   }, [user?.uid]);
 
   useEffect(() => {
-    if (!activeRoomId || !user) return undefined;
+    if (!activeRoomId || !user) {
+      setActiveRoom(null);
+      setParticipants([]);
+      setAssignment(null);
+      setDares([]);
+      setLoadingRoom(false);
+      return undefined;
+    }
 
     setLoadingRoom(true);
     const roomRef = doc(db, "rooms", activeRoomId);
 
-    const unsubscribeRoom = onSnapshot(roomRef, async (snapshot) => {
-      if (!snapshot.exists()) return;
-      const data = snapshot.data();
+    const unsubscribeRoom = onSnapshot(
+      roomRef,
+      async (snapshot) => {
+        if (!snapshot.exists() || snapshot.data()?.deleted) {
+          setActiveRoom(null);
+          setLoadingRoom(false);
+          return;
+        }
+        const data = snapshot.data();
 
-      // Cache room key if available (for encrypting assignments and dares)
-      if (data.roomKey && !encryption.roomKeys[activeRoomId]) {
-        encryption.cacheRoomKey(activeRoomId, data.roomKey);
+        // Cache room key if available (for encrypting assignments and dares)
+        const currentEncryption = encryptionRef.current;
+        if (data.roomKey && !currentEncryption.roomKeys[activeRoomId]) {
+          currentEncryption.cacheRoomKey(activeRoomId, data.roomKey);
+        }
+
+        setActiveRoom({ id: snapshot.id, ...data });
+        setLoadingRoom(false);
+      },
+      (error) => {
+        console.error("Failed to subscribe to room:", error);
+        setActiveRoom(null);
+        setLoadingRoom(false);
       }
-
-      setActiveRoom({ id: snapshot.id, ...data });
-      setLoadingRoom(false);
-    });
+    );
 
     const unsubscribeParticipants = onSnapshot(collection(roomRef, "participants"), async (snapshot) => {
       // Participants are stored in plaintext - no decryption needed
-      // Filter out removed participants and ensure data structure
+      // Filter out removed/deleted participants and ensure normalized data structure
       const rows = snapshot.docs
         .map((docSnap) => {
           const data = docSnap.data();
-          // Get displayName with fallbacks
           const displayName = data.displayName?.trim() || data.name?.trim() || null;
           const uid = data.uid || docSnap.id;
 
           return {
+            ...data,
             id: docSnap.id,
             uid: uid,
             displayName: displayName,
@@ -110,10 +135,9 @@ export function RoomProvider({ children }) {
             isHost: data.isHost === true,
             status: data.status || "ready",
             joinedAt: data.joinedAt || null,
-            ...data, // Include all other fields
           };
         })
-        .filter((p) => p.status !== "removed");
+        .filter((p) => p.status !== "removed" && !p.deleted);
 
       setParticipants(rows);
     });
@@ -121,7 +145,6 @@ export function RoomProvider({ children }) {
     const assignmentRef = doc(roomRef, "assignments", user.uid);
     const unsubscribeAssignment = onSnapshot(assignmentRef, async (snap) => {
       if (!snap.exists()) {
-        console.log("No assignment document found for user:", user.uid);
         setAssignment(null);
         return;
       }
@@ -130,15 +153,12 @@ export function RoomProvider({ children }) {
 
         // Check if assignment was removed
         if (data.removed || data.deleted) {
-          console.log("Assignment was removed");
           setAssignment(null);
           return;
         }
 
         // NEW: Support non-encrypted assignments (simple structure)
         if (data.receiverId) {
-          console.log("📋 Non-encrypted assignment found, fetching receiver data...");
-
           // Fetch receiver's participant data
           const receiverRef = doc(roomRef, "participants", data.receiverId);
           const receiverSnap = await getDoc(receiverRef);
@@ -162,24 +182,21 @@ export function RoomProvider({ children }) {
             partnerEmail: receiverData.email || "",
           };
 
-          console.log("✅ Non-encrypted assignment loaded:", assignmentInfo);
           setAssignment(assignmentInfo);
           return;
         }
 
         // OLD: Support encrypted assignments (for backward compatibility)
         if (data.sealedPartner) {
-          console.log("🔐 Encrypted assignment found, attempting to decrypt...");
-
-          if (!encryption.privateKey || !encryption.publicKey) {
+          const currentEncryption = encryptionRef.current;
+          if (!currentEncryption.privateKey || !currentEncryption.publicKey) {
             console.warn("Cannot decrypt assignment - keys not unlocked");
             setAssignment(null);
             return;
           }
 
-          const decrypted = await encryption.decryptSealedMessage(data.sealedPartner);
+          const decrypted = await currentEncryption.decryptSealedMessage(data.sealedPartner);
           const parsed = JSON.parse(decrypted);
-          console.log("✅ Encrypted assignment decrypted successfully:", parsed);
 
           // Validate assignment data
           if (!parsed.partnerName) {
@@ -228,7 +245,7 @@ export function RoomProvider({ children }) {
       unsubscribeAssignment();
       unsubscribeDares();
     };
-  }, [activeRoomId, user, encryption, publicKey]);
+  }, [activeRoomId, user?.uid, encryption.privateKey, encryption.publicKey]);
 
   const createRoom = async ({ groupName, hostMode, countdown, autoStart, wishlist }) => {
     if (!user) throw new Error("Please sign in to create a room");
@@ -255,7 +272,7 @@ export function RoomProvider({ children }) {
       hostDisplayName: profile?.displayName || user.displayName || user.email?.split("@")[0] || "Host",
       groupName, // Store in plaintext
       createdAt: serverTimestamp(),
-      memberIds: hostMode === "organizer" ? [] : [user.uid],
+      memberIds: [user.uid],
       autoStart,
       countdown,
       hostMode,
@@ -292,6 +309,7 @@ export function RoomProvider({ children }) {
     const roomDoc = snapshot.docs[0];
     const roomId = roomDoc.id;
     const data = roomDoc.data();
+    if (data.deleted) throw new Error("Room not found");
 
     // Get room key for encrypting assignments (stored in room doc)
     if (data.roomKey) {
@@ -320,6 +338,7 @@ export function RoomProvider({ children }) {
     });
 
     setActiveRoomId(roomId);
+    return roomId;
   };
 
   const distributeRoomKeyToParticipant = async (roomId, participantUid, participantPublicKey) => {
@@ -352,11 +371,8 @@ export function RoomProvider({ children }) {
   const updateWishlist = async (roomId, wishlist) => {
     if (!user) return;
     const participantRef = doc(db, "rooms", roomId, "participants", user.uid);
-    const existing = participants.find((p) => p.id === user.uid) ?? {};
     await updateDoc(participantRef, {
-      wishlist, // Plaintext
-      displayName: existing.displayName,
-      email: existing.email,
+      wishlist: Array.isArray(wishlist) ? wishlist : [], // Plaintext
       updatedAt: serverTimestamp(),
     });
     pushToast({ tone: "success", title: "Wishlist saved" });
@@ -421,7 +437,6 @@ export function RoomProvider({ children }) {
             deleted: false, // Ensure it's not marked as deleted
           })
         );
-        console.log(`✅ Created assignment for ${giver.displayName || giver.uid} -> ${receiver.displayName || receiver.uid}`);
       } catch (error) {
         console.error(`❌ Failed to create assignment for ${giver.displayName || giver.uid}:`, error);
         throw new Error(`Failed to create assignment for ${giver.displayName}: ${error.message}`);
@@ -563,16 +578,24 @@ export function RoomProvider({ children }) {
     pushToast({ tone: "success", title: "Room deleted", message: "The room has been permanently deleted." });
   };
 
+  const selectActiveRoomId = (nextRoomId) => {
+    if (nextRoomId && nextRoomId !== activeRoomId) {
+      setLoadingRoom(true);
+    }
+    setActiveRoomId(nextRoomId);
+  };
+
   const value = useMemo(
     () => ({
       myRooms,
+      activeRoomId,
       activeRoom,
       participants,
       assignment,
       dares,
       loadingRoom,
       actions: {
-        setActiveRoomId,
+        setActiveRoomId: selectActiveRoomId,
         createRoom,
         joinRoom,
         updateWishlist,
@@ -584,7 +607,7 @@ export function RoomProvider({ children }) {
         deleteRoom,
       },
     }),
-    [myRooms, activeRoom, participants, assignment, dares, loadingRoom]
+    [myRooms, activeRoomId, activeRoom, participants, assignment, dares, loadingRoom]
   );
 
   return <RoomContext.Provider value={value}>{children}</RoomContext.Provider>;

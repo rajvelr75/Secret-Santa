@@ -1,23 +1,16 @@
 import { useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 
-import { sendDareEmail, sendDareViaCloud } from "../lib/api";
 import { pushToast } from "./Notifications";
 import { useRoom } from "../hooks/useRoom";
 
-export default function DareModal({ isOpen, onClose, partnerEmail, partnerName, partnerId, roomId, roomName }) {
+export default function DareModal({ isOpen, onClose, partnerName, partnerId, roomId }) {
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const { actions } = useRoom();
 
   const handleSubmit = async (event) => {
     event.preventDefault();
-    console.log("🚀 Submitting dare:", { partnerEmail, partnerName, message });
-
-    if (!partnerEmail) {
-      pushToast({ tone: "warning", title: "No Email Found", message: "This partner doesn't have an email address linked." });
-      return;
-    }
 
     if (!message.trim() || message.length > 250) return;
     setBusy(true);
@@ -25,15 +18,7 @@ export default function DareModal({ isOpen, onClose, partnerEmail, partnerName, 
       // Save dare to Firestore
       await actions.sendDare(roomId, partnerId, message.trim());
 
-      // Send email notification via EmailJS
-      await sendDareEmail({
-        toEmail: partnerEmail,
-        message: message.trim(),
-        subject: `Secret Santa Dare from ${roomName}`,
-        senderDisplayName: "Your Secret Santa",
-        roomName,
-      });
-      pushToast({ tone: "success", title: "Dare sent", message: "Your partner will receive an email and see it in their room." });
+      pushToast({ tone: "success", title: "Dare sent", message: "Your partner will see it in their room." });
       setMessage("");
       onClose();
     } catch (error) {

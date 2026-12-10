@@ -1,24 +1,32 @@
-import { useState } from "react";
-import { useNavigate } from "react-router-dom";
-import { collection, getDocs, query, where } from "firebase/firestore";
+import { useEffect, useState } from "react";
+import { useNavigate, useSearchParams } from "react-router-dom";
 
 import AppHeader from "../components/AppHeader.jsx";
 import WishlistEditor from "../components/WishlistEditor.jsx";
 import { pushToast } from "../components/Notifications.jsx";
-import { db } from "../lib/firebaseClient";
 import { useAuth } from "../hooks/useAuth.jsx";
 import { useRoom } from "../hooks/useRoom.jsx";
 
 export default function JoinRoom() {
   const navigate = useNavigate();
-  const { profile, publicKey } = useAuth();
+  const [searchParams] = useSearchParams();
+  const { user, profile, publicKey } = useAuth();
   const { actions } = useRoom();
 
-  const [roomCode, setRoomCode] = useState("");
+  const [roomCode, setRoomCode] = useState(() => (searchParams.get("code") || "").toUpperCase());
   const [wishlist, setWishlist] = useState([]);
   const [displayName, setDisplayName] = useState(profile?.displayName ?? "");
   const [email, setEmail] = useState(profile?.email ?? "");
   const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (profile?.displayName && !displayName) {
+      setDisplayName(profile.displayName);
+    }
+    if (profile?.email && !email) {
+      setEmail(profile.email);
+    }
+  }, [profile?.displayName, profile?.email, displayName, email]);
 
   const handleSubmit = async (event) => {
     event.preventDefault();
@@ -28,7 +36,7 @@ export default function JoinRoom() {
     const finalDisplayName = displayName.trim() || profile?.displayName || user?.email?.split("@")[0] || "Participant";
 
     try {
-      await actions.joinRoom({
+      const roomId = await actions.joinRoom({
         roomCode,
         wishlist,
         displayName: finalDisplayName,
@@ -36,11 +44,7 @@ export default function JoinRoom() {
         participantPublicKey: publicKey,
       });
 
-      // Navigate to room after successful join
-      const roomsRef = query(collection(db, "rooms"), where("roomCode", "==", roomCode.toUpperCase()));
-      const snapshot = await getDocs(roomsRef);
-      if (!snapshot.empty) {
-        const roomId = snapshot.docs[0].id;
+      if (roomId) {
         navigate(`/room/${roomId}`);
       } else {
         pushToast({
@@ -116,7 +120,7 @@ export default function JoinRoom() {
 
             <label className="space-y-2">
               <span className="text-sm text-white/70">
-                Email for dare notifications
+                Email
               </span>
               <input
                 type="email"

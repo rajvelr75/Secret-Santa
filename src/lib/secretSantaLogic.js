@@ -52,7 +52,6 @@ function hasMutualPairs(assignments) {
       const pair2 = assignments[j];
       // Check if A→B and B→A
       if (pair1.giverId === pair2.receiverId && pair1.receiverId === pair2.giverId) {
-        console.log(`Found mutual pair: ${pair1.giverId} ↔ ${pair2.giverId}`);
         return true;
       }
     }
@@ -77,8 +76,6 @@ function generateValidAssignments(participantIds, maxAttempts = 500) {
     throw new Error("Need at least 2 participants for Secret Santa");
   }
 
-  console.log(`Generating assignments for ${participantIds.length} participants...`);
-
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     // Shuffle the receivers
     const receivers = shuffleArray(participantIds);
@@ -95,18 +92,15 @@ function generateValidAssignments(participantIds, maxAttempts = 500) {
     );
 
     if (hasSelfAssignment) {
-      console.log(`Attempt ${attempt}: Self-assignment found, retrying...`);
       continue;
     }
 
-    // Check for 2-person mutual pairs
-    if (hasMutualPairs(assignments)) {
-      console.log(`Attempt ${attempt}: Mutual pair found, retrying...`);
+    // Check for 2-person mutual pairs (only avoidable with 3+ participants)
+    if (participantIds.length >= 3 && hasMutualPairs(assignments)) {
       continue;
     }
 
     // Valid assignment found!
-    console.log(`✅ Valid assignment generated on attempt ${attempt}`);
     return assignments;
   }
 
@@ -136,10 +130,7 @@ function generateValidAssignments(participantIds, maxAttempts = 500) {
  */
 export async function startSecretSantaDraw(roomId) {
   try {
-    console.log(`\n🎅 Starting Secret Santa draw for room: ${roomId}`);
-
     // Step 1: Fetch all participants
-    console.log("📋 Fetching participants...");
     const participantsRef = collection(db, "rooms", roomId, "participants");
     const participantsSnapshot = await getDocs(participantsRef);
 
@@ -147,17 +138,18 @@ export async function startSecretSantaDraw(roomId) {
       throw new Error("No participants found in this room");
     }
 
-    // Extract participant data
-    const participants = participantsSnapshot.docs.map((doc) => ({
-      uid: doc.id,
-      name: doc.data().name || doc.data().displayName || "Unknown",
-      email: doc.data().email || "",
-      ...doc.data(),
-    }));
-
-    console.log(`Found ${participants.length} participants:`,
-      participants.map(p => p.name).join(", ")
-    );
+    // Extract active playing participant data
+    const participants = participantsSnapshot.docs
+      .map((doc) => {
+        const data = doc.data();
+        return {
+          ...data,
+          uid: data.uid || doc.id,
+          name: data.name || data.displayName || "Unknown",
+          email: data.email || "",
+        };
+      })
+      .filter((p) => !p.deleted && !p.isOrganizerOnly && (p.status || "ready") === "ready");
 
     // Validate minimum participants
     if (participants.length < 2) {
@@ -165,12 +157,10 @@ export async function startSecretSantaDraw(roomId) {
     }
 
     // Step 2: Generate valid assignments
-    console.log("🎲 Generating assignments...");
     const participantIds = participants.map((p) => p.uid);
     const assignments = generateValidAssignments(participantIds);
 
     // Step 3: Save assignments to Firestore
-    console.log("💾 Saving assignments to Firestore...");
     const assignmentPromises = assignments.map(async ({ giverId, receiverId }) => {
       const assignmentRef = doc(db, "rooms", roomId, "assignments", giverId);
       await setDoc(assignmentRef, {
@@ -183,7 +173,6 @@ export async function startSecretSantaDraw(roomId) {
     await Promise.all(assignmentPromises);
 
     // Step 4: Update room state
-    console.log("📝 Updating room state...");
     const roomRef = doc(db, "rooms", roomId);
     await updateDoc(roomRef, {
       'drawState.started': true,
@@ -191,7 +180,6 @@ export async function startSecretSantaDraw(roomId) {
       assignmentDone: true,
     });
 
-    console.log("✅ Secret Santa draw completed successfully!");
     return assignments;
 
   } catch (error) {
@@ -231,8 +219,6 @@ export async function startSecretSantaDraw(roomId) {
  * // unsubscribe();
  */
 export function listenToUserAssignment(roomId, currentUserId, onUpdate) {
-  console.log(`\n👂 Starting realtime listener for user ${currentUserId} in room ${roomId}`);
-
   // Listen to the user's assignment document
   const assignmentRef = doc(db, "rooms", roomId, "assignments", currentUserId);
 
@@ -242,7 +228,6 @@ export function listenToUserAssignment(roomId, currentUserId, onUpdate) {
       try {
         // Check if assignment exists
         if (!assignmentSnapshot.exists()) {
-          console.log("📭 No assignment found yet");
           onUpdate(null);
           return;
         }
@@ -255,8 +240,6 @@ export function listenToUserAssignment(roomId, currentUserId, onUpdate) {
           onUpdate(null);
           return;
         }
-
-        console.log(`📬 Assignment found! Fetching receiver data for: ${receiverId}`);
 
         // Fetch receiver's participant data
         const receiverRef = doc(db, "rooms", roomId, "participants", receiverId);
@@ -281,8 +264,6 @@ export function listenToUserAssignment(roomId, currentUserId, onUpdate) {
           receiverEmail: receiverData.email || "",
           partnerWishlist: receiverData.wishlist || [],
         };
-
-        console.log(`✅ Assignment loaded: You got ${assignmentInfo.receiverName}`);
 
         // Call the update callback
         onUpdate(assignmentInfo);

@@ -1,75 +1,91 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import confetti from "canvas-confetti";
+
+const RANDOM_NAMES = ["Alice", "Bob", "Charlie", "Diana", "Emma", "Frank", "Grace", "Henry"];
+const SPARKLE_POSITIONS = [
+  { top: "12%", left: "18%" },
+  { top: "24%", left: "78%" },
+  { top: "48%", left: "8%" },
+  { top: "62%", left: "86%" },
+  { top: "82%", left: "22%" },
+  { top: "76%", left: "72%" },
+];
 
 export default function DrawAnimation({ onComplete, partnerName }) {
   const [revealed, setRevealed] = useState(false);
   const [shuffling, setShuffling] = useState(true);
   const [currentName, setCurrentName] = useState("");
+  const onCompleteRef = useRef(onComplete);
 
-  // Random names to cycle through during shuffling
-  const randomNames = ["Alice", "Bob", "Charlie", "Diana", "Emma", "Frank", "Grace", "Henry"];
+  useEffect(() => {
+    onCompleteRef.current = onComplete;
+  }, [onComplete]);
 
   useEffect(() => {
     // Shuffle through random names
-    if (shuffling) {
-      const interval = setInterval(() => {
-        setCurrentName(randomNames[Math.floor(Math.random() * randomNames.length)]);
-      }, 100);
+    if (!shuffling) return undefined;
 
-      // Stop shuffling after 2.5 seconds and reveal
-      const timer = setTimeout(() => {
-        clearInterval(interval);
-        setShuffling(false);
-        setCurrentName(partnerName);
+    const timeouts = [];
+    const interval = setInterval(() => {
+      setCurrentName(RANDOM_NAMES[Math.floor(Math.random() * RANDOM_NAMES.length)]);
+    }, 100);
 
-        // Wait a tiny bit then reveal
-        setTimeout(() => {
-          setRevealed(true);
+    // Stop shuffling after 2.5 seconds and reveal
+    const mainTimer = setTimeout(() => {
+      clearInterval(interval);
+      setShuffling(false);
+      setCurrentName(partnerName);
 
-          // Confetti explosion!
+      // Wait a tiny bit then reveal
+      const revealTimer = setTimeout(() => {
+        setRevealed(true);
+
+        // Confetti explosion!
+        confetti({
+          particleCount: 150,
+          spread: 80,
+          origin: { y: 0.6 },
+          colors: ['#06b6d4', '#3b82f6', '#ffffff', '#6366f1'], // Cyan, Blue, White, Indigo
+        });
+
+        const sideConfettiTimer = setTimeout(() => {
           confetti({
-            particleCount: 150,
-            spread: 80,
-            origin: { y: 0.6 },
-            colors: ['#06b6d4', '#3b82f6', '#ffffff', '#6366f1'], // Cyan, Blue, White, Indigo
+            particleCount: 60,
+            angle: 60,
+            spread: 55,
+            origin: { x: 0 },
+            colors: ['#06b6d4', '#3b82f6', '#ffffff', '#6366f1'],
           });
+          confetti({
+            particleCount: 60,
+            angle: 120,
+            spread: 55,
+            origin: { x: 1 },
+            colors: ['#06b6d4', '#3b82f6', '#ffffff', '#6366f1'],
+          });
+        }, 250);
+        timeouts.push(sideConfettiTimer);
+      }, 100);
+      timeouts.push(revealTimer);
+    }, 2500);
+    timeouts.push(mainTimer);
 
-          setTimeout(() => {
-            confetti({
-              particleCount: 60,
-              angle: 60,
-              spread: 55,
-              origin: { x: 0 },
-              colors: ['#06b6d4', '#3b82f6', '#ffffff', '#6366f1'],
-            });
-            confetti({
-              particleCount: 60,
-              angle: 120,
-              spread: 55,
-              origin: { x: 1 },
-              colors: ['#06b6d4', '#3b82f6', '#ffffff', '#6366f1'],
-            });
-          }, 250);
-        }, 100);
-      }, 2500);
-
-      return () => {
-        clearTimeout(timer);
-        clearInterval(interval);
-      };
-    }
+    return () => {
+      clearInterval(interval);
+      timeouts.forEach(clearTimeout);
+    };
   }, [shuffling, partnerName]);
 
   // Auto-close after reveal (5 seconds)
   useEffect(() => {
     if (revealed) {
       const timer = setTimeout(() => {
-        onComplete?.();
+        onCompleteRef.current?.();
       }, 5000);
       return () => clearTimeout(timer);
     }
-  }, [revealed, onComplete]);
+  }, [revealed]);
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/90 backdrop-blur-md">
@@ -112,7 +128,7 @@ export default function DrawAnimation({ onComplete, partnerName }) {
               </motion.div>
 
               {/* Sparkles */}
-              {[...Array(6)].map((_, i) => (
+              {SPARKLE_POSITIONS.map((pos, i) => (
                 <motion.div
                   key={i}
                   animate={{
@@ -127,10 +143,7 @@ export default function DrawAnimation({ onComplete, partnerName }) {
                     ease: "easeInOut"
                   }}
                   className="absolute text-3xl"
-                  style={{
-                    top: `${Math.random() * 100}%`,
-                    left: `${Math.random() * 100}%`,
-                  }}
+                  style={pos}
                 >
                   ❄️
                 </motion.div>

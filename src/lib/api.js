@@ -24,13 +24,6 @@ export const sendDareEmail = async ({ toEmail, message, subject, senderDisplayNa
       room_name: roomName,
     };
 
-    console.log("📧 Sending dare email:", {
-      to: toEmail,
-      subject: subject,
-      serviceId,
-      templateId
-    });
-
     const response = await emailjs.send(serviceId, templateId, templateParams, publicKey);
     return { success: true, message: "Email sent successfully", response };
   } catch (error) {

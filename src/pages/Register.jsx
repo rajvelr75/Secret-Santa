@@ -1,26 +1,10 @@
 import AuthForm from "../components/AuthForm.jsx";
+import Snowfall from "../components/Snowfall.jsx";
 
 export default function Register() {
   return (
     <div className="min-h-screen bg-gradient-to-br from-slate-900 via-blue-950 to-slate-900 px-6 py-12 text-white flex items-center justify-center relative overflow-hidden font-sans selection:bg-cyan-500/30">
-
-      {/* Snow Effect */}
-      <div className="snow-container">
-        {[...Array(20)].map((_, i) => (
-          <div
-            key={i}
-            className="snowflake"
-            style={{
-              left: `${Math.random() * 100}%`,
-              animationDuration: `${Math.random() * 3 + 5}s`,
-              animationDelay: `${Math.random() * 5}s`,
-              opacity: Math.random() * 0.5 + 0.3,
-            }}
-          >
-            ❄
-          </div>
-        ))}
-      </div>
+      <Snowfall />
 
       <div className="mx-auto max-w-5xl grid gap-12 lg:grid-cols-2 items-center relative z-10">
         <div className="space-y-6">

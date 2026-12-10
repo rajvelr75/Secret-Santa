@@ -2,11 +2,12 @@ import { useEffect, useState } from "react";
 
 const MAX_ITEMS = 5;
 
-export default function WishlistEditor({ label = "Wishlist", value = [], onChange }) {
+export default function WishlistEditor({ value = [], onChange }) {
   const [items, setItems] = useState(() => (value.length ? value : ["", "", ""]));
 
   useEffect(() => {
-    onChange?.(items.filter(Boolean));
+    const cleaned = items.map((item) => item.trim()).filter(Boolean);
+    onChange?.(cleaned);
   }, [items, onChange]);
 
   const updateItem = (index, nextValue) => {

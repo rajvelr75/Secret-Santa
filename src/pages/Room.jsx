@@ -1,14 +1,18 @@
-import { useEffect, useState, useRef } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useParams, useNavigate } from "react-router-dom";
+import { doc, updateDoc } from "firebase/firestore";
 
 import AppHeader from "../components/AppHeader";
 import DaresReceived from "../components/DaresReceived";
 import DrawAnimation from "../components/DrawAnimation";
 import HostLobby from "../components/HostLobby";
+import { pushToast } from "../components/Notifications";
 import PartnerView from "../components/PartnerView";
+import Snowfall from "../components/Snowfall";
 import WishlistEditor from "../components/WishlistEditor";
 import { useAuth } from "../hooks/useAuth";
 import { useRoom } from "../hooks/useRoom";
+import { db } from "../lib/firebaseClient";
 import { startSecretSantaDraw } from "../lib/secretSantaLogic";
 import CountdownTimer from "../components/CountdownTimer";
 
@@ -16,39 +20,84 @@ export default function Room() {
   const { roomId } = useParams();
   const navigate = useNavigate();
   const { user, needsUnlock, actions: authActions } = useAuth();
-  const { activeRoom, participants, assignment, dares, loadingRoom, actions } = useRoom();
+  const { activeRoomId, activeRoom, participants, assignment, dares, loadingRoom, actions } = useRoom();
   const [showDrawAnimation, setShowDrawAnimation] = useState(false);
   const [wishlist, setWishlist] = useState([]);
-  const [showUnlockModal, setShowUnlockModal] = useState(false);
   const [unlockPassword, setUnlockPassword] = useState("");
   const [unlocking, setUnlocking] = useState(false);
-
-  // Track if we've already shown the animation for this assignment
-  const hasShownAnimation = useRef(false);
-  const lastAssignmentId = useRef(null);
 
   useEffect(() => {
     actions.setActiveRoomId(roomId);
   }, [roomId, actions]);
 
   useEffect(() => {
-    // Only show animation if:
-    // 1. We have an assignment
-    // 2. Draw has started
-    // 3. We haven't shown animation yet for this assignment (check localStorage)
+    // Only show reveal animation the very first time for this user + assignment
     const assignmentId = assignment?.partnerId;
+    if (!user?.uid || !assignmentId || !activeRoom?.drawState?.started) return;
 
-    if (assignment && activeRoom?.drawState?.started && assignmentId) {
-      const storageKey = `secret_santa_seen_${roomId}_${assignmentId}`;
-      const hasSeen = localStorage.getItem(storageKey);
+    const currentParticipant = participants.find(
+      (p) => p.uid === user.uid || p.id === user.uid
+    );
+    if (!currentParticipant) return;
 
-      if (!hasSeen) {
-        setShowDrawAnimation(true);
-        // Mark as seen immediately so it doesn't show again on reload
+    const storageKey = `secret_santa_seen_${roomId}_${user.uid}_${assignmentId}`;
+    const hasSeenLocally = localStorage.getItem(storageKey) === "true";
+    const hasSeenInDb = currentParticipant.seenRevealKey === storageKey;
+
+    if (hasSeenLocally || hasSeenInDb) {
+      if (!hasSeenLocally) {
         localStorage.setItem(storageKey, "true");
       }
+      return;
     }
-  }, [assignment, activeRoom?.drawState?.started, roomId]);
+
+    localStorage.setItem(storageKey, "true");
+    setShowDrawAnimation(true);
+    updateDoc(doc(db, "rooms", roomId, "participants", user.uid), {
+      seenRevealKey: storageKey,
+    }).catch((error) => {
+      console.warn("Failed to persist reveal state:", error);
+    });
+  }, [assignment?.partnerId, activeRoom?.drawState?.started, participants, roomId, user?.uid]);
+
+  const handleAnimationComplete = useCallback(() => {
+    setShowDrawAnimation(false);
+  }, []);
+
+  useEffect(() => {
+    if (loadingRoom || activeRoomId !== roomId || !activeRoom) return;
+    if (!user) {
+      navigate(`/login?redirect=${encodeURIComponent(`/room/${roomId}`)}`, { replace: true });
+      return;
+    }
+    const isRoomHost = activeRoom.hostUid === user.uid;
+    const isMember =
+      isRoomHost ||
+      (Array.isArray(activeRoom.memberIds) && activeRoom.memberIds.includes(user.uid));
+    if (!isMember && !activeRoom.drawState?.started && activeRoom.roomCode) {
+      navigate(`/join?code=${encodeURIComponent(activeRoom.roomCode)}`, { replace: true });
+    }
+  }, [loadingRoom, activeRoomId, roomId, activeRoom, user, navigate]);
+
+  const handleInviteFriends = async () => {
+    if (!user) {
+      navigate(`/login?redirect=${encodeURIComponent(`/room/${roomId}`)}`);
+      return;
+    }
+    const inviteUrl = activeRoom?.roomCode
+      ? `${window.location.origin}/join?code=${encodeURIComponent(activeRoom.roomCode)}`
+      : window.location.href;
+    try {
+      await navigator.clipboard.writeText(inviteUrl);
+      pushToast({
+        tone: "success",
+        title: "Invite link copied!",
+        message: "Friends will be asked to log in before joining.",
+      });
+    } catch {
+      alert(`Share this invite link: ${inviteUrl}`);
+    }
+  };
 
   const handleWishlistUpdate = async () => {
     if (!wishlist.length) return;
@@ -56,10 +105,11 @@ export default function Room() {
       await actions.updateWishlist(roomId, wishlist);
     } catch (error) {
       console.error("Failed to update wishlist", error);
+      pushToast({ tone: "danger", title: "Save failed", message: error.message });
     }
   };
 
-  if (loadingRoom || !activeRoom) {
+  if (loadingRoom || activeRoomId !== roomId) {
     return (
       <main className="flex min-h-screen items-center justify-center bg-gradient-to-br from-violet-950 via-purple-900 to-black text-white">
         <div className="animate-spin rounded-full border-b-2 border-purple-400 h-16 w-16" />
@@ -67,36 +117,51 @@ export default function Room() {
     );
   }
 
+  if (!activeRoom) {
+    return (
+      <main className="flex min-h-screen flex-col items-center justify-center bg-gradient-to-br from-slate-900 via-blue-950 to-slate-900 text-white p-6 text-center">
+        <div className="text-5xl mb-4">❄️</div>
+        <h1 className="text-2xl font-bold mb-2">Room not found</h1>
+        <p className="text-white/60 mb-6">This room may have been deleted or the link is invalid.</p>
+        <button
+          onClick={() => navigate("/")}
+          className="px-6 py-3 rounded-xl bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 font-semibold transition"
+        >
+          Back to Home
+        </button>
+      </main>
+    );
+  }
+
   const isHost = activeRoom.hostUid === user?.uid;
+  const isMember =
+    isHost ||
+    (Array.isArray(activeRoom.memberIds) && activeRoom.memberIds.includes(user?.uid));
+
+  if (!isMember && activeRoom.drawState?.started) {
+    return (
+      <main className="flex min-h-screen flex-col items-center justify-center bg-gradient-to-br from-slate-900 via-blue-950 to-slate-900 text-white p-6 text-center">
+        <div className="text-5xl mb-4">🎁</div>
+        <h1 className="text-2xl font-bold mb-2">Draw already completed</h1>
+        <p className="text-white/60 mb-6">This Secret Santa room has already drawn assignments.</p>
+        <button
+          onClick={() => navigate("/")}
+          className="px-6 py-3 rounded-xl bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 font-semibold transition"
+        >
+          Back to Home
+        </button>
+      </main>
+    );
+  }
+
   const myParticipant = participants.find(
     (p) => p.uid === user?.uid || p.id === user?.uid
   );
   const currentWishlist = myParticipant?.wishlist ?? [];
 
-  // Debug logging without hook
-  console.log("🔍 Room Debug - Assignment:", assignment);
-  console.log("🔍 Room Debug - Draw Started:", activeRoom?.drawState?.started);
-  console.log("🔍 Room Debug - Needs Unlock:", needsUnlock);
-
   return (
     <main className="min-h-screen bg-gradient-to-br from-slate-900 via-blue-950 to-slate-900 text-white relative overflow-hidden font-sans selection:bg-cyan-500/30">
-      {/* Snow Effect */}
-      <div className="snow-container">
-        {[...Array(20)].map((_, i) => (
-          <div
-            key={i}
-            className="snowflake"
-            style={{
-              left: `${Math.random() * 100}%`,
-              animationDuration: `${Math.random() * 3 + 5}s`,
-              animationDelay: `${Math.random() * 5}s`,
-              opacity: Math.random() * 0.5 + 0.3,
-            }}
-          >
-            ❄
-          </div>
-        ))}
-      </div>
+      <Snowfall />
 
       <AppHeader showBack backPath="/" />
 
@@ -113,7 +178,6 @@ export default function Room() {
               setUnlocking(true);
               try {
                 await authActions.unlockPrivateKeyWithPassword(unlockPassword);
-                setShowUnlockModal(false);
                 setUnlockPassword("");
               } catch (error) {
                 alert("Failed to unlock: " + error.message);
@@ -154,7 +218,7 @@ export default function Room() {
       {showDrawAnimation && assignment && (
         <DrawAnimation
           partnerName={assignment.partnerName}
-          onComplete={() => setShowDrawAnimation(false)}
+          onComplete={handleAnimationComplete}
         />
       )}
 
@@ -235,7 +299,7 @@ export default function Room() {
             )}
 
             {/* WISHLIST EDITOR */}
-            {!activeRoom.drawState?.started && (
+            {!activeRoom.drawState?.started && !(isHost && activeRoom.hostMode === "organizer") && (
               <div className="rounded-3xl bg-slate-900/40 backdrop-blur-md border border-white/10 p-6 shadow-xl relative overflow-hidden group">
                 <div className="absolute top-0 right-0 p-4 opacity-10 group-hover:opacity-20 transition-opacity text-6xl rotate-12">📝</div>
 
@@ -245,6 +309,7 @@ export default function Room() {
                 <p className="text-sm text-white/50 mb-6">Help your Santa pick the perfect gift!</p>
 
                 <WishlistEditor
+                  key={myParticipant ? "ready" : "init"}
                   value={currentWishlist}
                   onChange={setWishlist}
                 />
@@ -287,10 +352,7 @@ export default function Room() {
 
                 {/* Invite Button */}
                 <button
-                  onClick={() => {
-                    navigator.clipboard.writeText(window.location.href);
-                    alert("Link copied to clipboard!");
-                  }}
+                  onClick={handleInviteFriends}
                   className="text-xs font-bold uppercase tracking-wider text-cyan-400 hover:text-cyan-300 transition-colors flex items-center gap-1"
                 >
                   <span>+</span> Invite Friends

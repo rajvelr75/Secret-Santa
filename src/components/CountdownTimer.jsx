@@ -1,34 +1,29 @@
 import { useEffect, useState } from "react";
 
+function calculateTimeLeft(targetDate, now) {
+    const difference = +new Date(targetDate) - now;
+    if (difference <= 0 || Number.isNaN(difference)) return {};
+
+    return {
+        days: Math.floor(difference / (1000 * 60 * 60 * 24)),
+        hours: Math.floor((difference / (1000 * 60 * 60)) % 24),
+        minutes: Math.floor((difference / 1000 / 60) % 60),
+        seconds: Math.floor((difference / 1000) % 60),
+    };
+}
+
 export default function CountdownTimer({ targetDate, size = "normal" }) {
-    const [timeLeft, setTimeLeft] = useState(calculateTimeLeft());
-
-    function calculateTimeLeft() {
-        const difference = +new Date(targetDate) - +new Date();
-        let timeLeft = {};
-
-        if (difference > 0) {
-            timeLeft = {
-                days: Math.floor(difference / (1000 * 60 * 60 * 24)),
-                hours: Math.floor((difference / (1000 * 60 * 60)) % 24),
-                minutes: Math.floor((difference / 1000 / 60) % 60),
-                seconds: Math.floor((difference / 1000) % 60),
-            };
-        }
-
-        return timeLeft;
-    }
+    const [now, setNow] = useState(() => Date.now());
 
     useEffect(() => {
-        // Update immediately
-        setTimeLeft(calculateTimeLeft());
-
         const timer = setInterval(() => {
-            setTimeLeft(calculateTimeLeft());
+            setNow(Date.now());
         }, 1000);
 
         return () => clearInterval(timer);
     }, [targetDate]);
+
+    const timeLeft = calculateTimeLeft(targetDate, now);
 
     const timerComponents = [];
     const intervals = ["days", "hours", "minutes", "seconds"];

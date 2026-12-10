@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useMemo, useState } from "react";
+import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
 import {
   createUserWithEmailAndPassword,
   onAuthStateChanged,
@@ -31,6 +31,11 @@ export function AuthProvider({ children }) {
   const [encryptedPrivateKey, setEncryptedPrivateKey] = useState(null);
   const [needsUnlock, setNeedsUnlock] = useState(false);
   const [loading, setLoading] = useState(true);
+  const privateKeyRef = useRef(null);
+
+  useEffect(() => {
+    privateKeyRef.current = privateKey;
+  }, [privateKey]);
 
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, async (user) => {
@@ -45,19 +50,24 @@ export function AuthProvider({ children }) {
         return;
       }
 
-      const snapshot = await getDoc(doc(db, "users", user.uid));
-      if (snapshot.exists()) {
-        const data = snapshot.data();
-        setProfile({ displayName: data.displayName, email: data.email, photoURL: data.photoURL });
-        setPublicKey(data.publicKey);
-        setEncryptedPrivateKey(data.encryptedPrivateKey);
-        setNeedsUnlock(!privateKey);
+      try {
+        const snapshot = await getDoc(doc(db, "users", user.uid));
+        if (snapshot.exists()) {
+          const data = snapshot.data();
+          setProfile({ displayName: data.displayName, email: data.email, photoURL: data.photoURL });
+          setPublicKey(data.publicKey);
+          setEncryptedPrivateKey(data.encryptedPrivateKey);
+          setNeedsUnlock(!privateKeyRef.current);
+        }
+      } catch (error) {
+        console.error("Failed to load user profile:", error);
+      } finally {
+        setLoading(false);
       }
-      setLoading(false);
     });
 
     return () => unsubscribe();
-  }, [privateKey]);
+  }, []);
 
   const register = async ({ email, password, displayName }) => {
     const credential = await createUserWithEmailAndPassword(auth, email, password);
